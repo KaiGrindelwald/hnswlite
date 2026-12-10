@@ -4,9 +4,7 @@ HNSW approximate nearest-neighbor search implemented from the
 [paper](https://arxiv.org/abs/1603.09320) in header-only C++20, with SIMD
 distance kernels and Python bindings.
 
-Built to understand the algorithm properly, not to beat hnswlib — the goal is
-readable code that still lands on the same recall/QPS curve family as the
-production libraries (see the benchmark, run it yourself).
+
 
 ## What's inside
 
@@ -30,7 +28,7 @@ production libraries (see the benchmark, run it yourself).
 - **Index file format** — magic + version header, so loading a wrong or
   truncated file raises instead of reading garbage.
 
-## Limitations (known, deliberate for v1)
+## Limitations 
 
 - Single-threaded. Concurrent queries need per-query visited tables; that and
   a build-time lock are the v2 roadmap.
