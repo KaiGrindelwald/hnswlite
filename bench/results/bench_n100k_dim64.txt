@@ -1,0 +1,23 @@
+computing ground truth for 500 queries over 100000 vectors...
+hnswlite: build 47.3s
+hnswlib: build 50.6s
+faiss: build 49.3s
+
+system          ef   recall@10         QPS
+hnswlite        16      0.2984       16991
+hnswlite        32      0.4480        9487
+hnswlite        64      0.6068        5340
+hnswlite       128      0.7654        2782
+hnswlite       256      0.8900        1403
+hnswlib         16      0.2998       17558
+hnswlib         32      0.4460       11094
+hnswlib         64      0.6050        6144
+hnswlib        128      0.7670        3198
+hnswlib        256      0.8900        1676
+faiss-hnsw      16      0.3070       18036
+faiss-hnsw      32      0.4502       10617
+faiss-hnsw      64      0.6094        5766
+faiss-hnsw     128      0.7570        2668
+faiss-hnsw     256      0.8752        1373
+
+plot -> /sessions/rcw-01ri4147ebewd9mnsqb37pzs/mnt/projects/hnswlite/bench/results/curve.png

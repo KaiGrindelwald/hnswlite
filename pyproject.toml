@@ -1,0 +1,17 @@
+[project]
+name = "hnswlite"
+version = "0.1.0"
+description = "HNSW approximate nearest neighbor search in C++20 with Python bindings"
+requires-python = ">=3.10"
+dependencies = ["numpy"]
+
+[build-system]
+requires = ["scikit-build-core>=0.9", "pybind11>=2.12"]
+build-backend = "scikit_build_core.build"
+
+[tool.scikit-build]
+cmake.args = [
+  "-DHNSWLITE_BUILD_TESTS=OFF",
+  "-DHNSWLITE_BUILD_PYTHON=ON",
+]
+wheel.packages = ["python/hnswlite"]
