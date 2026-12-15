@@ -59,7 +59,10 @@ public:
           std::size_t ef_construction = 200, std::uint64_t seed = 42)
         : dim_(dim), M_(M), Mmax0_(2 * M), ef_construction_(ef_construction),
           mult_(1.0 / std::log(static_cast<double>(M))),
-          dist_(pick_distance(metric)), metric_(metric), rng_(seed) {}
+          dist_(pick_distance(metric)), metric_(metric), rng_(seed) {
+        if (dim == 0) throw std::invalid_argument("dim must be >= 1");
+        if (M < 2) throw std::invalid_argument("M must be >= 2 (level multiplier is 1/ln M)");
+    }
 
     std::size_t size() const { return n_; }
     std::size_t dim() const { return dim_; }
@@ -145,9 +148,16 @@ public:
         if (!f) throw std::runtime_error("write failed: " + path);
     }
 
+    // Every field read from disk is validated before it is used to size an allocation
+    // or index an array, so a corrupt or hostile file throws instead of crashing.
     static Index load(const std::string& path) {
-        std::ifstream f(path, std::ios::binary);
+        std::ifstream f(path, std::ios::binary | std::ios::ate);
         if (!f) throw std::runtime_error("cannot open " + path);
+        const auto file_size = static_cast<std::uint64_t>(f.tellg());
+        f.seekg(0);
+        auto corrupt = [&path](const char* what) {
+            return std::runtime_error(std::string("corrupt index file (") + what + "): " + path);
+        };
         auto r = [&f, &path](void* p, std::size_t bytes) {
             f.read(static_cast<char*>(p), static_cast<std::streamsize>(bytes));
             if (!f) throw std::runtime_error("truncated or corrupt index file: " + path);
@@ -163,25 +173,43 @@ public:
         r(header, sizeof(header));
         if (header[5] > static_cast<std::uint64_t>(Metric::InnerProduct))
             throw std::runtime_error("corrupt metric field in " + path);
-        Index idx(header[1], static_cast<Metric>(header[5]),
-                  static_cast<std::size_t>(header[2]), static_cast<std::size_t>(header[3]));
-        idx.n_ = header[0];
+        const std::uint64_t n = header[0], dim = header[1], M = header[2];
+        if (dim == 0 || M < 2 || M > 4096) throw corrupt("dim/M");
+        if (header[4] > 64) throw corrupt("max level");
+        // n vectors + n levels + n level-0 rows must fit in the file (checked without overflow)
+        const std::uint64_t per_node = dim * sizeof(float) + sizeof(int) + (2 * M + 1) * sizeof(std::uint32_t);
+        if (n > file_size / per_node) throw corrupt("node count larger than file");
+        Index idx(static_cast<std::size_t>(dim), static_cast<Metric>(header[5]),
+                  static_cast<std::size_t>(M), static_cast<std::size_t>(header[3]));
+        idx.n_ = static_cast<std::size_t>(n);
         idx.max_level_ = static_cast<int>(header[4]);
         r(&idx.entry_, sizeof(idx.entry_));
+        if (n > 0 && idx.entry_ >= n) throw corrupt("entry point");
         idx.data_.resize(idx.n_ * idx.dim_);
         r(idx.data_.data(), idx.data_.size() * sizeof(float));
         idx.levels_.resize(idx.n_);
         r(idx.levels_.data(), idx.levels_.size() * sizeof(int));
+        for (int lv : idx.levels_)
+            if (lv < 0 || lv > idx.max_level_) throw corrupt("node level");
         idx.links0_.resize(idx.n_ * idx.stride0());
         r(idx.links0_.data(), idx.links0_.size() * sizeof(std::uint32_t));
+        for (std::size_t v = 0; v < idx.n_; ++v) {
+            const std::uint32_t* row = idx.links0_.data() + v * idx.stride0();
+            if (row[0] > idx.Mmax0_) throw corrupt("level-0 degree");
+            for (std::uint32_t i = 1; i <= row[0]; ++i)
+                if (row[i] >= n) throw corrupt("level-0 neighbor id");
+        }
         idx.upper_.resize(idx.n_);
         for (std::size_t v = 0; v < idx.n_; ++v) {
             idx.upper_[v].resize(static_cast<std::size_t>(idx.levels_[v]));
             for (auto& lvl : idx.upper_[v]) {
                 std::uint32_t cnt = 0;
                 r(&cnt, sizeof(cnt));
+                if (cnt > idx.M_) throw corrupt("upper-level degree");
                 lvl.resize(cnt);
                 r(lvl.data(), cnt * sizeof(std::uint32_t));
+                for (auto id : lvl)
+                    if (id >= n) throw corrupt("upper-level neighbor id");
             }
         }
         idx.visited_.resize(idx.n_);

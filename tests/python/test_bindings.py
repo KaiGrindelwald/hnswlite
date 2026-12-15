@@ -79,3 +79,13 @@ def test_load_garbage_raises(tmp_path):
     path.write_bytes(b"\x00" * 128)
     with pytest.raises(RuntimeError):
         hnswlite.Index.load(str(path))
+
+
+def test_rejects_degenerate_parameters():
+    import pytest
+    from hnswlite import Index
+
+    with pytest.raises(ValueError):
+        Index(8, M=1)
+    with pytest.raises(ValueError):
+        Index(0)
