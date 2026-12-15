@@ -165,3 +165,45 @@ TEST_CASE("load rejects a truncated index file") {
     REQUIRE_THROWS_AS(Index::load(path), std::runtime_error);
     std::remove(path.c_str());
 }
+
+TEST_CASE("load rejects out-of-range neighbor ids instead of reading out of bounds") {
+    const std::size_t n = 50, dim = 4;
+    auto data = gaussian_data(n, dim, 3);
+    Index idx(dim);
+    for (std::size_t i = 0; i < n; ++i) idx.add(data.data() + i * dim);
+    const std::string path = "hnswlite_bad_link.bin";
+    idx.save(path);
+    {   // first level-0 neighbor of node 0 lives after magic, version, header, entry, vectors, levels, count
+        const long off = 8 + 4 + 48 + 4 + static_cast<long>(n * dim * 4) + static_cast<long>(n * 4) + 4;
+        std::FILE* f = std::fopen(path.c_str(), "r+b");
+        std::fseek(f, off, SEEK_SET);
+        const std::uint32_t bad = 0xFFFFFFF0u;
+        std::fwrite(&bad, sizeof(bad), 1, f);
+        std::fclose(f);
+    }
+    REQUIRE_THROWS_AS(Index::load(path), std::runtime_error);
+    std::remove(path.c_str());
+}
+
+TEST_CASE("load rejects a forged node count without a huge allocation") {
+    const std::size_t dim = 4;
+    auto data = gaussian_data(10, dim, 4);
+    Index idx(dim);
+    for (std::size_t i = 0; i < 10; ++i) idx.add(data.data() + i * dim);
+    const std::string path = "hnswlite_big_n.bin";
+    idx.save(path);
+    {
+        std::FILE* f = std::fopen(path.c_str(), "r+b");
+        std::fseek(f, 8 + 4, SEEK_SET);   // header[0] = n
+        const std::uint64_t huge = 1ULL << 40;
+        std::fwrite(&huge, sizeof(huge), 1, f);
+        std::fclose(f);
+    }
+    REQUIRE_THROWS_AS(Index::load(path), std::runtime_error);
+    std::remove(path.c_str());
+}
+
+TEST_CASE("constructor rejects parameters that would be undefined behaviour") {
+    REQUIRE_THROWS_AS(Index(0), std::invalid_argument);
+    REQUIRE_THROWS_AS(Index(8, hnswlite::Metric::L2, 1), std::invalid_argument);
+}
